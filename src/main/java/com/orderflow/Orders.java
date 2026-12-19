@@ -37,7 +37,7 @@ class OrderApi {
 
   @GetMapping
   public List<?> list() {
-    return saga.db.queryForList("select * from orders order by created desc limit 200");
+    return saga.database().queryForList("select * from orders order by created desc limit 200");
   }
 
   @GetMapping("/{id}")
@@ -47,7 +47,7 @@ class OrderApi {
 
   @GetMapping("/{id}/timeline")
   public List<?> timeline(@PathVariable UUID id) {
-    return saga.db.queryForList("select * from history where order_id=? order by seq", id);
+    return saga.database().queryForList("select * from history where order_id=? order by seq", id);
   }
 
   @PostMapping("/{id}/cancel")
@@ -59,6 +59,10 @@ class OrderApi {
 @Service
 @Profile("orders")
 class Saga implements Handler {
+  public JdbcTemplate database() {
+    return db;
+  }
+
   final Bus bus;
   final JdbcTemplate db;
 
@@ -67,7 +71,7 @@ class Saga implements Handler {
 
   Saga(Bus b) {
     bus = b;
-    db = b.db;
+    db = b.database();
   }
 
   Map<String, Object> get(UUID id) {

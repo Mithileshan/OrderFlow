@@ -35,19 +35,19 @@ class Inventory implements Handler {
   @Transactional
   public void create(@RequestHeader("X-Admin") String token, @RequestBody @Valid Product p) {
     ops.require(token);
-    bus.db.update("insert into products values(?,?)", p.sku(), p.name());
-    bus.db.update("insert into stock values(?,?)", p.sku(), p.stock());
+    bus.database().update("insert into products values(?,?)", p.sku(), p.name());
+    bus.database().update("insert into stock values(?,?)", p.sku(), p.stock());
   }
 
   @GetMapping
   public List<?> list() {
-    return bus.db.queryForList(
-        "select * from products join stock using(sku) order by sku limit 100");
+    return bus.database()
+        .queryForList("select * from products join stock using(sku) order by sku limit 100");
   }
 
   @GetMapping("/{sku}/inventory")
   public Map<String, Object> count(@PathVariable String sku) {
-    return bus.db.queryForMap("select * from stock where sku=?", sku);
+    return bus.database().queryForMap("select * from stock where sku=?", sku);
   }
 
   @PostMapping("/{sku}/stock-adjustments")
@@ -56,21 +56,23 @@ class Inventory implements Handler {
       @PathVariable String sku, @RequestHeader("X-Admin") String token, @RequestBody Adjustment a) {
     ops.require(token);
     count(sku);
-    bus.db.update("update stock set available=available+? where sku=?", a.delta(), sku);
-    bus.db.update("insert into adjustments(sku,delta) values(?,?)", sku, a.delta());
+    bus.database().update("update stock set available=available+? where sku=?", a.delta(), sku);
+    bus.database().update("insert into adjustments(sku,delta) values(?,?)", sku, a.delta());
   }
 
   void restore(Map<String, Object> row) {
-    bus.db.update(
-        "update stock set available=available+? where sku=?", row.get("qty"), row.get("sku"));
+    bus.database()
+        .update(
+            "update stock set available=available+? where sku=?", row.get("qty"), row.get("sku"));
   }
 
   @Scheduled(fixedDelay = 500)
   @Transactional
   public void expire() {
     for (var row :
-        bus.db.queryForList(
-            "update reservations set status='EXPIRED' where status='HELD' and expires<=now() returning *")) {
+        bus.database()
+            .queryForList(
+                "update reservations set status='EXPIRED' where status='HELD' and expires<=now() returning *")) {
       restore(row);
       bus.emit("orders", bus.parse((String) row.get("request")).next("Expired"));
     }
@@ -79,7 +81,7 @@ class Inventory implements Handler {
   public void accept(Event e) {
     var id = e.aggregateId();
     var p = e.payload();
-    var db = bus.db;
+    var db = bus.database();
     int inserted =
         db.update(
             "insert into reservations values(?,?,?,'NEW',now()+?*interval '1 second',?) on conflict do nothing",

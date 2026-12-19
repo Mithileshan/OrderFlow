@@ -27,20 +27,21 @@ class Payments implements Handler {
 
   @GetMapping("/{id}")
   public Map<String, Object> one(@PathVariable UUID id) {
-    return bus.db.queryForMap("select * from payments where id=?", id);
+    return bus.database().queryForMap("select * from payments where id=?", id);
   }
 
   @GetMapping("/order/{id}")
   public Map<String, Object> order(@PathVariable UUID id) {
-    return bus.db.queryForMap(
-        "select p.*,(select count(*) from attempts a where a.payment_id=p.id) as attempts from payments p where order_id=?",
-        id);
+    return bus.database()
+        .queryForMap(
+            "select p.*,(select count(*) from attempts a where a.payment_id=p.id) as attempts from payments p where order_id=?",
+            id);
   }
 
   public void accept(Event e) {
     if (unavailable) throw new IllegalStateException("Provider unavailable");
     var id = e.aggregateId();
-    var db = bus.db;
+    var db = bus.database();
     if (e.type().equals("Authorize") && e.payload().scenario().equals("temporary") && first.add(id))
       throw new IllegalStateException("Temporary failure");
     first.remove(id);

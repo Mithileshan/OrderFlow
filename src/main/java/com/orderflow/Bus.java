@@ -21,6 +21,14 @@ interface Handler {
 
 @Component
 class Bus {
+  public JdbcTemplate database() {
+    return db;
+  }
+
+  public KafkaTemplate<String, String> publisher() {
+    return kafka;
+  }
+
   final JdbcTemplate db;
   final ObjectMapper json;
   final Envelopes envelopes;
@@ -111,10 +119,11 @@ class Inbox {
   @Transactional
   public void consume(String body) {
     Event e = bus.parse(body);
-    if (bus.db.update(
-            "insert into processed_events(id,aggregate_id) values(?,?) on conflict do nothing",
-            e.eventId(),
-            e.aggregateId())
+    if (bus.database()
+            .update(
+                "insert into processed_events(id,aggregate_id) values(?,?) on conflict do nothing",
+                e.eventId(),
+                e.aggregateId())
         == 1) handler.accept(e);
   }
 
@@ -122,10 +131,11 @@ class Inbox {
   @Transactional
   public void failure(String body) {
     var id = UUID.nameUUIDFromBytes(body.getBytes(StandardCharsets.UTF_8));
-    bus.db.update(
-        "insert into dead_letters(id,body) values(?,?) on conflict(id) do update set replayed=null,received=now()",
-        id,
-        body);
+    bus.database()
+        .update(
+            "insert into dead_letters(id,body) values(?,?) on conflict(id) do update set replayed=null,received=now()",
+            id,
+            body);
   }
 }
 
@@ -155,21 +165,24 @@ class Operations {
   @GetMapping("/outbox")
   List<?> pending(@RequestHeader("X-Admin") String token) {
     require(token);
-    return bus.db.queryForList(
-        "select id,aggregate_id,attempts,due,error from outbox where sent is null order by sequence limit 100");
+    return bus.database()
+        .queryForList(
+            "select id,aggregate_id,attempts,due,error from outbox where sent is null order by sequence limit 100");
   }
 
   @PostMapping("/outbox/{id}")
   int retry(@RequestHeader("X-Admin") String token, @PathVariable UUID id) {
     require(token);
-    return bus.db.update("update outbox set attempts=0,due=now() where sent is null and id=?", id);
+    return bus.database()
+        .update("update outbox set attempts=0,due=now() where sent is null and id=?", id);
   }
 
   @GetMapping("/dead")
   List<?> dead(@RequestHeader("X-Admin") String token) {
     require(token);
-    return bus.db.queryForList(
-        "select * from dead_letters where replayed is null order by received limit 100");
+    return bus.database()
+        .queryForList(
+            "select * from dead_letters where replayed is null order by received limit 100");
   }
 
   @PostMapping("/dead/{id}/replay")
@@ -178,13 +191,14 @@ class Operations {
       throws Exception {
     require(token);
     String raw =
-        bus.db.queryForObject(
-            "select body from dead_letters where id=? and replayed is null for update",
-            String.class,
-            id);
+        bus.database()
+            .queryForObject(
+                "select body from dead_letters where id=? and replayed is null for update",
+                String.class,
+                id);
     var e = bus.parse(raw);
-    bus.kafka.send(role, e.aggregateId().toString(), raw).get(8, TimeUnit.SECONDS);
-    bus.db.update("update dead_letters set replayed=now() where id=?", id);
+    bus.publisher().send(role, e.aggregateId().toString(), raw).get(8, TimeUnit.SECONDS);
+    bus.database().update("update dead_letters set replayed=now() where id=?", id);
   }
 
   @PostMapping("/duplicate/{id}")
@@ -192,10 +206,11 @@ class Operations {
       throws Exception {
     require(token);
     var row =
-        bus.db.queryForMap(
-            "select * from outbox where aggregate_id=? and sent is not null order by sequence limit 1",
-            id);
-    bus.kafka
+        bus.database()
+            .queryForMap(
+                "select * from outbox where aggregate_id=? and sent is not null order by sequence limit 1",
+                id);
+    bus.publisher()
         .send((String) row.get("topic"), id.toString(), (String) row.get("body"))
         .get(8, TimeUnit.SECONDS);
   }
