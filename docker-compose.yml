@@ -1,0 +1,111 @@
+services:
+  kafka:
+    image: apache/kafka:3.9.1
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_LOG_DIRS: /tmp/kraft-combined-logs
+    healthcheck:
+      test: ["CMD","/opt/kafka/bin/kafka-topics.sh","--bootstrap-server","localhost:9092","--list"]
+      interval: 10s
+      timeout: 8s
+      retries: 15
+  ordersdb:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: ${ORDERS_PASSWORD:?}
+    volumes: [ordersdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD","pg_isready","-U","postgres"]
+      interval: 3s
+      retries: 30
+  orders:
+    image: orderflow:local
+    build: .
+    environment:
+      DB_URL: jdbc:postgresql://ordersdb:5432/postgres
+      DB_USER: postgres
+      DB_PASSWORD: ${ORDERS_PASSWORD:?}
+      ADMIN_KEY: ${ADMIN_KEY:?}
+      BROKER: kafka:9092
+      ROLE: orders
+      SAGA_SECONDS: ${SAGA_SECONDS:-60}
+      HOLD_SECONDS: ${HOLD_SECONDS:-40}
+    ports: ["127.0.0.1:18200:8080"]
+    depends_on:
+      kafka: {condition: service_healthy}
+      ordersdb: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL","curl -fsS http://localhost:8080/actuator/health/readiness || exit 1"]
+      interval: 4s
+      timeout: 3s
+      retries: 40
+  inventorydb:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: ${INVENTORY_PASSWORD:?}
+    volumes: [inventorydata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD","pg_isready","-U","postgres"]
+      interval: 3s
+      retries: 30
+  inventory:
+    image: orderflow:local
+    environment:
+      DB_URL: jdbc:postgresql://inventorydb:5432/postgres
+      DB_USER: postgres
+      DB_PASSWORD: ${INVENTORY_PASSWORD:?}
+      ADMIN_KEY: ${ADMIN_KEY:?}
+      BROKER: kafka:9092
+      ROLE: inventory
+      SAGA_SECONDS: ${SAGA_SECONDS:-60}
+      HOLD_SECONDS: ${HOLD_SECONDS:-40}
+    ports: ["127.0.0.1:18201:8080"]
+    depends_on:
+      kafka: {condition: service_healthy}
+      inventorydb: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL","curl -fsS http://localhost:8080/actuator/health/readiness || exit 1"]
+      interval: 4s
+      timeout: 3s
+      retries: 40
+  paymentsdb:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: ${PAYMENTS_PASSWORD:?}
+    volumes: [paymentsdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD","pg_isready","-U","postgres"]
+      interval: 3s
+      retries: 30
+  payments:
+    image: orderflow:local
+    environment:
+      DB_URL: jdbc:postgresql://paymentsdb:5432/postgres
+      DB_USER: postgres
+      DB_PASSWORD: ${PAYMENTS_PASSWORD:?}
+      ADMIN_KEY: ${ADMIN_KEY:?}
+      BROKER: kafka:9092
+      ROLE: payments
+      SAGA_SECONDS: ${SAGA_SECONDS:-60}
+      HOLD_SECONDS: ${HOLD_SECONDS:-40}
+    ports: ["127.0.0.1:18202:8080"]
+    depends_on:
+      kafka: {condition: service_healthy}
+      paymentsdb: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL","curl -fsS http://localhost:8080/actuator/health/readiness || exit 1"]
+      interval: 4s
+      timeout: 3s
+      retries: 40
+volumes:
+  ordersdata:
+  inventorydata:
+  paymentsdata:

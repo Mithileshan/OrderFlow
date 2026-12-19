@@ -1,0 +1,42 @@
+<!doctype html><meta charset="utf-8"><title>OrderFlow | Saga monitor</title><style>*{box-sizing:border-box}body{background:#eff4f7;color:#17324a;font:16px/1.55 system-ui;margin:0 auto;max-width:1250px;padding:36px}h1{font-size:34px;letter-spacing:-1px;margin:0}header{background:#102f46;color:white;padding:30px;border-radius:16px;border-bottom:5px solid #19b394}small{letter-spacing:2px;text-transform:uppercase;color:#75e8cc}main{display:grid;grid-template-columns:1fr 1fr;gap:20px}section{background:white;padding:24px;border:1px solid #dce6eb;border-radius:14px;min-width:0;margin-top:18px}button,input,textarea,select{padding:11px 15px;font:inherit;border:1px solid #bfced8;border-radius:7px;margin:4px}button{cursor:pointer;background:#116960;color:white;border:none;font-weight:600}textarea,pre{width:100%;font:14px/1.6 monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f7fa;padding:15px}h2{font-size:19px;margin:0 0 12px}article{border-top:1px solid #dde7ef;padding:12px 0}output{color:#ac481c;font-weight:bold}b{color:#08705b}a{color:#245ab3}span{color:#516878} article b{display:inline-block;min-width:155px}</style>
+<header><small>OrderFlow / Operations</small><h1>Checkout timeline</h1></header>
+<section><input placeholder="SKU" id=sku><input id=qty type=number min=1 value=1 style="width:88px"><select id=scenario><option>normal</option><option>reject</option><option>temporary</option></select><input type=password placeholder="Admin for simulation" id=token><button id=submit>Submit order</button><output id=msg></output></section>
+<section><select id=orders></select><button id=refresh>Refresh</button><button id=cancel>Cancel</button><b id=state></b></section>
+<main><section><h2>Order history</h2><div id=history></div></section>
+<section><h2>Inventory & payment</h2><pre id=detail></pre><button id=inspect>Inspect dead letters</button><div id=failed></div></section></main>
+<script>
+const $=id=>document.getElementById(id),order='/api/v1/orders',pay='http://127.0.0.1:18202',stock='http://127.0.0.1:18201'
+async function api(url,body,admin=false){
+ let h={};if(admin)h['X-Admin']=$('token').value
+ if(body){h['Content-Type']='application/json';h['Idempotency-Key']=crypto.randomUUID()}
+ const r=await fetch(url,{method:body?'POST':'GET',headers:h,body:JSON.stringify(body)})
+ if(r.status===404)return null
+ if(!r.ok){$('msg').textContent='Request failed '+r.status;throw Error(r.status)}
+ const text=await r.text();return text?JSON.parse(text):null
+}
+async function load(id){
+ let list=await api(order)
+ $('orders').replaceChildren(...list.map(r=>new Option(r.id,r.id)))
+ if(id)$('orders').value=id
+ if(list.length)await show()
+}
+async function show(){
+ let id=$('orders').value, r=await api(order+'/'+id)
+ if(!r)return
+ let timeline=await api(order+'/'+id+'/timeline')
+ const stockRow=await api(stock+'/api/v1/products/'+r.sku+'/inventory'),p=await api(pay+'/api/v1/payments/order/'+id)
+ $('history').replaceChildren(...timeline.map(x=>{let row=document.createElement('article'),b=document.createElement('b');b.textContent=x.state;row.append(b,x.reason+'  /  '+x.created.slice(11,23));return row}))
+ $('detail').textContent='Product     '+r.sku+' × '+r.qty+'\nAvailable   '+(stockRow?.available??'Unknown')+'\nAmount      $'+Number(r.amount).toFixed(2)+'\nPayment     '+(p?.status??'Pending')+'\nAttempts    '+(p?.attempts??0)
+ $('state').textContent=r.status
+}
+$('submit').onclick=async()=>{let scenario=$('scenario').value;let r=await api(order,{sku:$('sku').value,qty:Number($('qty').value),amount:29,scenario},scenario!=='normal');await load(r.id)}
+$('orders').onchange=show;$('refresh').onclick=()=>load($('orders').value)
+$('cancel').onclick=async()=>{await api(order+'/'+$('orders').value+'/cancel',{});await show()}
+$('inspect').onclick=async()=>{let box=$('failed');box.textContent=''
+for(let host of ['',stock,pay])for(let e of await api(host+'/ops/dead',null,true)){
+ let row=document.createElement('article'),btn=document.createElement('button')
+ btn.textContent='Replay';btn.onclick=async()=>{await api(host+'/ops/dead/'+e.id+'/replay',{},true);row.textContent='Replay sent. Refresh the order to verify recovery.'}
+ row.append(JSON.parse(e.body).type+' · '+e.id,btn);box.append(row)}
+ if(!box.textContent)box.textContent='No open dead letters'}
+load()
+</script>
