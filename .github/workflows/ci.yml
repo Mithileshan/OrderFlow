@@ -24,7 +24,7 @@ jobs:
       - run: |
           ./mvnw -q org.cyclonedx:cyclonedx-maven-plugin:2.9.1:makeBom
           cp target/bom.json evidence/
-      - uses: aquasecurity/trivy-action@0.33.1
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: sbom
           scan-ref: target/bom.json
