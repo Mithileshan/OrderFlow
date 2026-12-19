@@ -92,6 +92,36 @@ def evidence_page(page, title, lines):
     page.locator("pre").evaluate("(e,t)=>e.textContent=t", lines)
 
 
+def compensation_outage():
+    # Force both the authorization and its compensation to exhaust delivery.
+    sku = newsku(1)
+    call(pay + "/fault?enabled=true", {}, admin)
+    try:
+        order = submit(sku)
+
+        def letters():
+            return [
+                row
+                for row in call(payments + "/ops/dead", headers=admin)
+                if order in row["body"]
+            ]
+
+        wait(lambda: len(letters()) == 1, 25)
+        until(order, "PAYING")
+        call(orders + "/" + order + "/cancel", {})
+        wait(lambda: len(letters()) == 2, 25)
+        assert status(order) == "COMPENSATING"
+        pending = letters()
+    finally:
+        call(pay + "/fault?enabled=false", {}, admin)
+    for row in sorted(pending, key=lambda x: "Void" not in x["body"]):
+        call(payments + "/ops/dead/" + row["id"] + "/replay", {}, admin)
+    until(order, "CANCELLED")
+    assert payment(order)["status"] == "VOIDED" and payment(order)["attempts"] == 0
+    assert stock(sku) == 1
+    print("Compensation replay and stale authorization passed", flush=True)
+
+
 def main():
     for host in [root, inventory, payments]:
         ready(host)
@@ -143,6 +173,7 @@ def main():
     call(payments + "/ops/dead/" + letter["id"] + "/replay", {}, admin)
     until(dead, "CONFIRMED")
     print("Dead letter replay passed", flush=True)
+    compensation_outage()
     rows = [limited]
     for clients in (1, 4, 10):
         for rep in range(2):
@@ -205,12 +236,18 @@ def main():
     compose("stop", "kafka")
     pending = submit(sku)
     wait(lambda: any(m["attempts"] for m in call(root + "/ops/outbox", headers=admin)))
-    compose("stop", "orders")
+    compose("kill", "orders")
     start = time.monotonic()
     compose("start", "kafka")
     compose("start", "orders")
     ready(root)
-    until(pending, "CONFIRMED")
+    try:
+        until(pending, "CONFIRMED")
+    except AssertionError:
+        print(call(orders + "/" + pending + "/timeline"))
+        for host in [root, inventory, payments]:
+            print(call(host + "/ops/outbox", headers=admin))
+        raise
     recovery = round(time.monotonic() - start, 3)
     assert stock(sku) == 906 and payment(pending)["attempts"] == 1
     duplicate = sum(
