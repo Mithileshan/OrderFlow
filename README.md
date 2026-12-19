@@ -1,6 +1,6 @@
 # OrderFlow
 
-A checkout API has to reserve stock and authorize a simulated payment even when another process restarts. Three Spring Boot 3.5.16 services use separate PostgreSQL databases and a Kafka 3.9.1 KRaft broker. Acknowledging an HTTP request means the order and first command are durable. The customer sees CONFIRMED only after inventory acknowledges finalization.
+A checkout API has to reserve stock and authorize a simulated payment even when another process restarts. Three Spring Boot 4.1.4 services use separate PostgreSQL databases and a Kafka 3.9.1 KRaft broker. Acknowledging an HTTP request means the order and first command are durable. The customer sees CONFIRMED only after inventory acknowledges finalization.
 
 ```mermaid
 flowchart LR
@@ -51,3 +51,7 @@ Delivery is at least once. Outbox publishing retains a database lock until broke
 ## Results
 
 Five JUnit tests and one Compose workflow passed. All 90 measured checkouts confirmed. At 10 clients the two runs completed 15.11 and 18.10 orders/s. In a separate 12-order race for three units, three orders confirmed and nine were rejected. Recovery from broker and publisher interruption took 16.413 seconds from restart. Read the [dependency findings](docs/security.md) before considering deployment.
+
+## Corrective release
+
+The coordinated Boot 4.1.4 migration uses Spring Framework 7.0.12, Jackson 3, explicit Flyway auto-configuration, springdoc 3.1.1 and Testcontainers 2. The [Spring XSLT advisory](https://spring.io/security/cve-2026-47884/) and [SSE fragment advisory](https://spring.io/security/cve-2026-47890/) cover 6.2.19 and 7.0.x through 7.0.8. Earlier dependency reports describe the previous build. Each Linux verification workflow deploys an ephemeral Compose environment, checks readiness, runs the Python acceptance workloads and tears it down. Download evidence for the current SBOM, dependency scan, application image scan and measurements. The checked-in benchmarks/results.json remains historical. Scans are informational. No external production deployment is performed.

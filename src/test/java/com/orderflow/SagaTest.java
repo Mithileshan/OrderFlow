@@ -29,8 +29,7 @@ class SagaTest {
   void invalidVersion() {
     var handler = mock(Handler.class);
     var inbox =
-        new Inbox(
-            new Bus(null, new com.fasterxml.jackson.databind.ObjectMapper(), null, null), handler);
+        new Inbox(new Bus(null, new tools.jackson.databind.ObjectMapper(), null, null), handler);
     assertThrows(IllegalArgumentException.class, () -> inbox.consume("{\"schemaVersion\":5}"));
     verifyNoInteractions(handler);
   }

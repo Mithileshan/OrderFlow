@@ -5,13 +5,13 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.sql.*;
 import java.util.*;
 import org.junit.jupiter.api.Test;
-import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.*;
 import org.testcontainers.kafka.KafkaContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 
 @Testcontainers
 class StorageTest {
-  @Container static PostgreSQLContainer<?> pg = new PostgreSQLContainer<>("postgres:17-alpine");
+  @Container static PostgreSQLContainer pg = new PostgreSQLContainer("postgres:17-alpine");
   @Container static KafkaContainer broker = new KafkaContainer("apache/kafka:3.9.1");
 
   @Test
