@@ -27,7 +27,7 @@ public class Application {
   }
 
   @Bean
-  DefaultErrorHandler errors(KafkaTemplate<String, String> kafka) {
+  DefaultErrorHandler kafkaErrors(KafkaTemplate<String, String> kafka) {
     var dlt =
         new DeadLetterPublishingRecoverer(
             kafka, (r, e) -> new TopicPartition(r.topic() + ".DLT", r.partition()));
