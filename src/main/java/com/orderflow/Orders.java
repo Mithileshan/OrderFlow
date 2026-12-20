@@ -75,9 +75,11 @@ class Saga implements Handler {
   }
 
   Map<String, Object> get(UUID id) {
-    return db.queryForMap(
+    var rows = db.queryForList(
         "select o.*,i.sku,i.qty,i.amount,i.scenario,s.reason from orders o join order_items i on o.id=i.order_id join sagas s on o.id=s.order_id where o.id=?",
         id);
+    if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+    return rows.get(0);
   }
 
   static Event.Item item(Map<String, Object> r) {
@@ -154,7 +156,9 @@ class Saga implements Handler {
 
   @Transactional
   public void cancel(UUID id) {
-    if (!Set.of("RESERVING", "PAYING").contains(lock(id)))
+    String state = lock(id);
+    if (state == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+    if (!Set.of("RESERVING", "PAYING").contains(state))
       throw new ResponseStatusException(HttpStatus.CONFLICT);
     compensate(Event.root(id, item(get(id))).next("Cancelled"));
   }
