@@ -75,9 +75,10 @@ class Saga implements Handler {
   }
 
   Map<String, Object> get(UUID id) {
-    var rows = db.queryForList(
-        "select o.*,i.sku,i.qty,i.amount,i.scenario,s.reason from orders o join order_items i on o.id=i.order_id join sagas s on o.id=s.order_id where o.id=?",
-        id);
+    var rows =
+        db.queryForList(
+            "select o.*,i.sku,i.qty,i.amount,i.scenario,s.reason from orders o join order_items i on o.id=i.order_id join sagas s on o.id=s.order_id where o.id=?",
+            id);
     if (rows.isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
     return rows.get(0);
   }
